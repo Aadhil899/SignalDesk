@@ -37,7 +37,7 @@ The core principle: **language models write the arguments, and plain code makes 
 
 ```bash
 pnpm install
-cp .env.example .env.local   # then set AI_GATEWAY_API_KEY for local runs
+cp .env.example .env.local   # then set GOOGLE_GENERATIVE_AI_API_KEY for local runs
 pnpm dev          # http://localhost:3000
 pnpm test         # unit, route and component tests (Vitest)
 pnpm check        # format check + lint + typecheck + tests with a coverage threshold
@@ -46,7 +46,7 @@ pnpm build        # production build
 
 Copy `.env.example` to `.env.local` and fill in the values you need. Requires Node 22 or newer.
 
-AI calls go through the [Vercel AI Gateway](https://vercel.com/ai-gateway). On Vercel deployments and v0 previews, authentication works automatically. To run locally, either link the project with `vercel link` and `vercel env pull`, or set `AI_GATEWAY_API_KEY`. Market data and news need no keys.
+AI calls use Google's Gemini provider directly. Set `GOOGLE_GENERATIVE_AI_API_KEY` in `.env.local` to a Google AI API key. Market data and news need no keys.
 
 ## How it works
 

@@ -1,10 +1,12 @@
+import { google } from '@ai-sdk/google'
+
 /**
  * Central configuration for the research desk. Every tunable threshold lives
  * here so behaviour is auditable in one place and tests can import the same
  * values the runtime uses.
  */
 
-export const AI_MODEL = 'google/gemini-3.5-flash'
+export const AI_MODEL = google('gemini-3.5-flash')
 
 export const FORECAST = {
   /** 4 calendar weeks ≈ 20 trading sessions. */

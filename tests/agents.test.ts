@@ -34,6 +34,7 @@ describe('runAnalyst', () => {
     expect(result.claims).toHaveLength(6)
     expect(result.risks).toHaveLength(5)
     const call = generateText.mock.calls[0][0]
+    expect(call.model.provider).toBe('google.generative-ai')
     expect(call.prompt).toContain('<source id="S1"')
     expect(call.instructions).toContain('Bull analyst')
   })

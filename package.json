@@ -16,6 +16,7 @@
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test:coverage"
   },
   "dependencies": {
+    "@ai-sdk/google": "^4.0.137",
     "@base-ui/react": "^1.5.0",
     "@vercel/analytics": "1.6.1",
     "ai": "^7.1.1",
