@@ -1,4 +1,4 @@
- # Signal Desk
+# Signal Desk
 
 A stock research desk for new Indian investors that shows its evidence. Pick a company from a 23-company NIFTY 50 subset and the desk does four things:
 
@@ -13,9 +13,9 @@ A stock research desk for new Indian investors that shows its evidence. Pick a c
 
 _The screenshot uses canned sample data so it can be reproduced without API keys._
 
-|                |                                                            |
-| -------------- | ---------------------------------------------------------- |
-| **Repository** | https://github.com/Aadhil899/SignalDesk                        |
+|                |                                         |
+| -------------- | --------------------------------------- |
+| **Repository** | https://github.com/Aadhil899/SignalDesk |
 
 ## Chosen vertical
 
