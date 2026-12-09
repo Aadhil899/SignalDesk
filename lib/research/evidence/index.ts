@@ -1,0 +1,5 @@
+export { addDocumentSources, splitIntoPassages } from '@/lib/research/evidence/document'
+export { addEventEvidence } from '@/lib/research/evidence/event'
+export { addMarketSource, type MarketInput } from '@/lib/research/evidence/market'
+export { addNewsSources } from '@/lib/research/evidence/news'
+export { SourceRegistry } from '@/lib/research/evidence/registry'
