@@ -71,6 +71,30 @@ describe('portfolio construction', () => {
     const empty = buildPortfolio([asset('ITC', 0.4)], benchmark)
     expect(empty.holdings).toHaveLength(0)
     expect(empty.cash).toBe(RISK_LIMITS.startingCapital)
+    expect(empty.cashExplanation).toMatch(/no researched company met the 55% forecast threshold/)
+  })
+
+  it('warns when a holding historically crossed its paper stop-loss', () => {
+    const volatile = asset('TCS', 0.7)
+    const closes = Array.from({ length: 260 }, (_, index) => 1_000 + index)
+    for (let index = 250; index < closes.length; index++) closes[index] = 1_250 - (index - 249) * 25
+    const result = buildPortfolio([{ ...volatile, closes, price: closes.at(-1)! }], benchmark)
+
+    expect(result.stopLossWarnings).toMatchObject([
+      {
+        symbol: 'TCS',
+        historicalMaxDrawdown: expect.any(Number),
+      },
+    ])
+    expect(result.holdings[0].stopLossPrice).toBeCloseTo(result.holdings[0].price * (1 - RISK_LIMITS.stopLossFraction), 2)
+  })
+
+  it('warns when held daily returns are highly correlated', () => {
+    const tcs = asset('TCS', 0.7)
+    const infy = { ...asset('INFY', 0.7), closes: tcs.closes }
+    const result = buildPortfolio([tcs, infy], benchmark)
+
+    expect(result.correlationWarnings).toMatchObject([{ correlation: 1 }])
   })
 })
 

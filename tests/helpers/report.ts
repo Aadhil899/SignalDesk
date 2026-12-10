@@ -13,6 +13,7 @@ export const sampleReport: ResearchReport = {
     return1m: 0.031,
     return3m: 0.08,
     benchmarkReturn1m: 0.012,
+    baseRateOutperform: 0.54,
     annualizedVolatility: 0.22,
     maxDrawdown1y: 0.14,
     fiftyTwoWeekHigh: 3800,
@@ -51,6 +52,21 @@ export const sampleReport: ResearchReport = {
       details: ['Uses promotional language typical of pump-style tips.'],
     },
   ],
+  headlineSentiment: {
+    tone: 'positive',
+    netScore: 100,
+    positive: 1,
+    neutral: 0,
+    negative: 0,
+    headlines: [
+      {
+        sourceId: 'S2',
+        title: 'TCS wins a large deal',
+        publisher: 'Reuters',
+        tone: 'positive',
+      },
+    ],
+  },
   debate: [
     {
       role: 'bull',
@@ -85,31 +101,97 @@ export const sampleReport: ResearchReport = {
     },
   ],
   verdict: {
-    thesis: 'Slightly favourable.',
-    reasoning: 'Anchored on the base rate.',
+    thesis: [
+      {
+        text: 'Slightly favourable.',
+        claims: [{ id: 'B1', agent: 'bull', text: 'One-month return was 3.1%.', sourceId: 'S1', quote: '1-month return: +3.10%' }],
+      },
+    ],
+    reasoning: [
+      {
+        text: 'Anchored on the base rate.',
+        claims: [
+          { id: 'R1', agent: 'bear', text: 'Volatility is 22.0%.', sourceId: 'S1', quote: 'Annualized volatility over 1 year: 22.0%' },
+        ],
+      },
+    ],
     keyEvidence: [],
-    whatWouldChangeTheView: ['A sharp fall'],
+    whatWouldChangeTheView: [
+      {
+        text: 'A sharp fall would weaken the view.',
+        claims: [
+          { id: 'R1', agent: 'bear', text: 'Volatility is 22.0%.', sourceId: 'S1', quote: 'Annualized volatility over 1 year: 22.0%' },
+        ],
+      },
+    ],
     agentScores: [
-      { role: 'bull', evidenceScore: 8, note: 'Specific and recent.' },
-      { role: 'bear', evidenceScore: 6, note: 'Reasonable.' },
-      { role: 'quant', evidenceScore: 0, note: 'Not scored.' },
+      {
+        role: 'bull',
+        evidenceScore: 8,
+        note: {
+          text: 'Specific and recent.',
+          claims: [{ id: 'B1', agent: 'bull', text: 'One-month return was 3.1%.', sourceId: 'S1', quote: '1-month return: +3.10%' }],
+        },
+      },
+      {
+        role: 'bear',
+        evidenceScore: 6,
+        note: {
+          text: 'Reasonable.',
+          claims: [
+            { id: 'R1', agent: 'bear', text: 'Volatility is 22.0%.', sourceId: 'S1', quote: 'Annualized volatility over 1 year: 22.0%' },
+          ],
+        },
+      },
+      { role: 'quant', evidenceScore: 0, note: null },
     ],
   },
   forecast: {
     probabilityOutperform: 0.58,
     judgeRawProbability: 0.7,
+    waterfall: {
+      priorProbability: 0.54,
+      judgeProbability: 0.7,
+      evidenceAdjustment: 0.16,
+      shrinkFactor: 0.25,
+      preCapProbability: 0.58,
+      probabilityFloor: 0.25,
+      probabilityCeiling: 0.75,
+      capAdjustment: 0,
+      calibratedProbability: 0.58,
+    },
     direction: 'outperform',
     horizonLabel: '4 weeks',
     horizonTradingDays: 20,
     benchmark: 'NIFTY 50',
     statement: '58% probability that Tata Consultancy Services beats the NIFTY 50 over the next 4 weeks.',
-    calibrationNote: 'Pulled toward 50% because evidence was thin.',
+    calibrationNote: 'Historical prior 54.0%; evidence was shrunk toward the prior.',
     createdAt: '2026-12-09T09:30:00.000Z',
   },
   explanation: {
-    summary: 'A plain explanation.',
-    hindiSummary: 'सरल व्याख्या।',
-    glossary: [{ term: 'Volatility', meaning: 'How much a price moves.' }],
+    summary: [
+      {
+        text: 'A plain explanation.',
+        claims: [{ id: 'B1', agent: 'bull', text: 'One-month return was 3.1%.', sourceId: 'S1', quote: '1-month return: +3.10%' }],
+      },
+    ],
+    hindiSummary: [
+      {
+        text: 'सरल व्याख्या।',
+        claims: [{ id: 'B1', agent: 'bull', text: 'One-month return was 3.1%.', sourceId: 'S1', quote: '1-month return: +3.10%' }],
+      },
+    ],
+    glossary: [
+      {
+        term: 'Volatility',
+        meaning: {
+          text: 'How much a price moves.',
+          claims: [
+            { id: 'R1', agent: 'bear', text: 'Volatility is 22.0%.', sourceId: 'S1', quote: 'Annualized volatility over 1 year: 22.0%' },
+          ],
+        },
+      },
+    ],
   },
   integrity: {
     verifiedClaims: 2,
@@ -126,12 +208,14 @@ export const samplePortfolio: PortfolioResult = {
   invested: 850_000,
   cash: 150_000,
   cashWeight: 0.15,
+  cashExplanation: 'Cash includes the required reserve and uninvested capital after constraints.',
   holdings: [
     {
       symbol: 'TCS',
       name: 'Tata Consultancy Services',
       sector: 'IT',
       price: 3500,
+      stopLossPrice: 3150,
       shares: 40,
       value: 140_000,
       weight: 0.14,
@@ -161,6 +245,8 @@ export const samplePortfolio: PortfolioResult = {
       basis: 'assumption',
     },
   ],
+  stopLossWarnings: [],
+  correlationWarnings: [],
   historicalMaxDrawdown: 0.1,
   adjustments: ['IT scaled to the sector cap.'],
   excluded: [{ symbol: 'ITC', reason: 'Forecast 40% is below the 55% needed.' }],

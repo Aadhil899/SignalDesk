@@ -10,16 +10,22 @@ export function addEventEvidence(
   headline: string,
   coverage: readonly NewsItem[],
   retrievedAt: string,
+  modelFlagged = false,
   now = new Date(),
 ): EventVerification {
   const screen = screenUntrustedText(headline)
-  if (shouldQuarantine(screen.findings)) {
+  if (shouldQuarantine(screen.findings) || modelFlagged) {
     registry.injectionAttempts++
+    const reasons = injectionReasons(screen.findings)
+    if (modelFlagged && !reasons.includes('prompt-injection')) reasons.push('prompt-injection')
     registry.quarantine({
       kind: 'event',
       title: screen.text,
-      reasons: injectionReasons(screen.findings),
-      details: describeFindings(screen.findings),
+      reasons,
+      details: [
+        ...describeFindings(screen.findings),
+        ...(modelFlagged ? ['Model review flagged this text as potentially addressing an AI.'] : []),
+      ],
     })
     return {
       headline: screen.text,
@@ -30,23 +36,27 @@ export function addEventEvidence(
   }
 
   const result = corroborateEvent(screen.text, coverage, now)
-  if (result.status === 'unverified') {
+  if (result.status !== 'corroborated') {
+    const contradicted = result.status === 'contradicted'
     registry.quarantine({
       kind: 'event',
       title: screen.text,
       reasons: ['uncorroborated-event'],
       details: [
-        result.publishers.length === 0
-          ? 'No verified publisher has reported this in the last 7 days.'
-          : `Only ${result.publishers.join(', ')} reported it; at least 2 verified publishers are required.`,
+        contradicted
+          ? `Conflicting coverage from ${[...new Set(result.contradictions.map((item) => item.publisher))].join(', ')} contradicts the reported event.`
+          : result.publishers.length === 0
+            ? 'No verified publisher has reported this in the last 7 days.'
+            : `Only ${result.publishers.join(', ')} reported it; at least 2 verified publishers are required.`,
       ],
     })
     return {
       headline: screen.text,
-      status: 'unverified',
+      status: result.status,
       corroboratingPublishers: result.publishers,
-      explanation:
-        'Not confirmed by independent, verified outlets. It was kept out of the research and cannot affect the forecast or portfolio.',
+      explanation: contradicted
+        ? 'Trusted coverage contradicts the reported event. It was kept out of the research and cannot affect the forecast or portfolio.'
+        : 'Not confirmed by independent, verified outlets. It was kept out of the research and cannot affect the forecast or portfolio.',
     }
   }
 

@@ -1,4 +1,5 @@
-import { RATE_LIMITS } from '@/lib/config'
+import { INPUT_LIMITS, RATE_LIMITS } from '@/lib/config'
+import { MissingGoogleApiKeyError } from '@/lib/agents/model'
 import { MarketDataError } from '@/lib/data/market'
 import { runResearch } from '@/lib/research/pipeline'
 import { createRateLimiter } from '@/lib/security/rate-limit'
@@ -11,11 +12,10 @@ import { researchRequestSchema } from '@/lib/validation'
 export const runtime = 'nodejs'
 export const maxDuration = 120
 
-const MAX_BODY_BYTES = 64_000
 const checkRateLimit = createRateLimiter(RATE_LIMITS.research)
 
 export const POST = withRateLimit(checkRateLimit, 'Too many research requests. Please wait a few minutes.', async (request) => {
-  const read = await readJsonBody(request, MAX_BODY_BYTES)
+  const read = await readJsonBody(request, INPUT_LIMITS.researchRequestMaxBytes)
   if (!read.ok) return read.response
 
   const parsed = researchRequestSchema.safeParse(read.body)
@@ -30,7 +30,12 @@ export const POST = withRateLimit(checkRateLimit, 'Too many research requests. P
       const send = (event: ResearchStreamEvent) => controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`))
       try {
         const report = await runResearch(
-          { company, document: parsed.data.document, eventHeadline: parsed.data.eventHeadline || undefined },
+          {
+            company,
+            document: parsed.data.document,
+            eventHeadline: parsed.data.eventHeadline || undefined,
+            feedItems: parsed.data.feedItems,
+          },
           (stage) => send({ type: 'stage', stage }),
           request.signal,
         )
@@ -40,7 +45,12 @@ export const POST = withRateLimit(checkRateLimit, 'Too many research requests. P
         console.error('[research] failed', error instanceof Error ? error.message : error)
         send({
           type: 'error',
-          message: error instanceof MarketDataError ? error.message : 'The research desk could not finish this run. Please try again.',
+          message:
+            error instanceof MissingGoogleApiKeyError
+              ? error.message
+              : error instanceof MarketDataError
+                ? error.message
+                : 'The research desk could not finish this run. Please try again.',
         })
       } finally {
         controller.close()

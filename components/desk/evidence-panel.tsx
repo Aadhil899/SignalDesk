@@ -1,6 +1,7 @@
 import { ExternalLinkIcon } from 'lucide-react'
 import { formatDateTime } from '@/lib/format'
 import type { QuarantineReason, ResearchReport } from '@/lib/types'
+import { cn } from '@/lib/utils'
 
 const REASON_LABEL: Record<QuarantineReason, string> = {
   'prompt-injection': 'Tried to instruct the AI',
@@ -8,6 +9,7 @@ const REASON_LABEL: Record<QuarantineReason, string> = {
   'hype-language': 'Hype language',
   'coordinated-hype': 'Coordinated hype',
   'uncorroborated-rumour': 'Unconfirmed rumour',
+  'uncorroborated-allegation': 'Unverified allegation',
   'untrusted-publisher': 'Unknown publisher',
   'uncorroborated-event': 'Event not confirmed',
 }
@@ -28,16 +30,42 @@ function safeHref(url: string | undefined) {
   }
 }
 
-export function EvidencePanel({ report }: { report: ResearchReport }) {
+function renderHighlightedPassage(passage: string, quote: string | undefined) {
+  if (!quote) return passage
+  const index = passage.indexOf(quote)
+  if (index < 0) return passage
+  return (
+    <>
+      {passage.slice(0, index)}
+      <mark className="rounded bg-primary/20 px-0.5 text-foreground">{passage.slice(index, index + quote.length)}</mark>
+      {passage.slice(index + quote.length)}
+    </>
+  )
+}
+
+export function EvidencePanel({
+  report,
+  activeCitation,
+}: {
+  report: ResearchReport
+  activeCitation?: { sourceId: string; quote: string } | null
+}) {
   return (
     <section aria-labelledby="evidence-heading" className="grid gap-4 md:grid-cols-5">
       <div className="flex flex-col gap-3 md:col-span-3">
         <h3 id="evidence-heading" className="text-lg font-semibold">
           Sources the analysts could use
         </h3>
+        {report.documentPassages && (
+          <p className="text-sm text-muted-foreground">
+            Document passages: {report.documentPassages.usedPassages} used of {report.documentPassages.selectedPassages} selected (
+            {report.documentPassages.totalPassages} total).
+          </p>
+        )}
         <ol className="flex flex-col gap-3">
           {report.sources.map((s) => {
             const href = safeHref(s.url)
+            const activeQuote = activeCitation?.sourceId === s.id ? activeCitation.quote : undefined
             return (
               <li key={s.id} id={`source-${s.id}`} className="flex scroll-mt-4 flex-col gap-1 rounded-lg border bg-card p-3">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -60,7 +88,9 @@ export function EvidencePanel({ report }: { report: ResearchReport }) {
                 ) : (
                   <p className="text-sm font-medium">{s.title}</p>
                 )}
-                <p className="line-clamp-3 text-sm leading-relaxed text-muted-foreground">{s.passage}</p>
+                <p className={cn('text-sm leading-relaxed text-muted-foreground', !activeQuote && 'line-clamp-3')}>
+                  {renderHighlightedPassage(s.passage, activeQuote)}
+                </p>
               </li>
             )
           })}

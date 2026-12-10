@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const rss = `<rss><channel><item><title>Wipro bags order - Mint</title><link>https://example.com/1</link><pubDate>Tue, 08 Dec 2026 09:00:00 GMT</pubDate><source>Mint</source></item></channel></rss>`
+const officialRss = `<rss><channel>
+<item><title>TCS publishes annual filing - SEBI</title><link>https://news.google.com/articles/1</link><source url="https://www.sebi.gov.in">SEBI</source></item>
+<item><title>TCS claims fake regulator release - Unknown</title><link>https://news.google.com/articles/2</link><source url="https://sebi.gov.in.attacker.example">Unknown</source></item>
+</channel></rss>`
 
 function chartPayload(overrides: { points?: number } = {}) {
   const n = overrides.points ?? 120
@@ -80,5 +84,20 @@ describe('news search', () => {
     )
     const { searchNews } = await import('@/lib/data/news')
     await expect(searchNews('anything')).rejects.toThrow(/503/)
+  })
+
+  it('keeps only results whose RSS publisher metadata points to an official host', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(officialRss)),
+    )
+    const { searchOfficialReleases } = await import('@/lib/data/news')
+    const results = await searchOfficialReleases('Tata Consultancy Services', 'TCS')
+    expect(results).toHaveLength(1)
+    expect(results[0]).toMatchObject({
+      publisher: 'Securities and Exchange Board of India (official website)',
+      publisherUrl: 'https://www.sebi.gov.in/',
+      officialSource: true,
+    })
   })
 })

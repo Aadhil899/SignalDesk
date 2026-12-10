@@ -37,7 +37,7 @@ describe('claim IDs (regression: bull and bear both produced "B1")', () => {
 
   it('shows the judge the B/R/Q IDs it is told to cite', () => {
     const verified: VerifiedClaim[] = (['bull', 'bear', 'quant'] as const).flatMap((role) => verifyClaims(role, [claim], sources).verified)
-    const prompt = judgePrompt('Acme', verified, { bull: 0, bear: 0, quant: 0 })
+    const prompt = judgePrompt('Acme', verified, { bull: 0, bear: 0, quant: 0 }, 0.52)
     for (const id of ['[B1]', '[R1]', '[Q1]']) expect(prompt).toContain(id)
   })
 })

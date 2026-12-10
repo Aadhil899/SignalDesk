@@ -1,15 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { drainNdjson } from '@/lib/client/research-stream'
 import { parseNewsRss, decodeEntities } from '@/lib/data/rss'
+import { returnCorrelation } from '@/lib/analytics/indicators'
 import { formatDateTime, formatInr, formatPct, formatPrice, formatSignedPct } from '@/lib/format'
-import { splitIntoPassages } from '@/lib/research/evidence'
+import { rankDocumentPassages, splitIntoPassages } from '@/lib/research/evidence'
 import { createRateLimiter, clientKey } from '@/lib/security/rate-limit'
 import { buildCsp } from '@/lib/security/csp'
 import { TtlCache } from '@/lib/server/cache'
 import { forecastStatement } from '@/lib/research/forecast'
 import { signForecast, verifyForecast } from '@/lib/server/forecast-token'
 import { portfolioRequestSchema, researchRequestSchema } from '@/lib/validation'
-import { jsonError, readJsonBody, withRateLimit } from '@/lib/server/http'
+import { jsonError, readBinaryBody, readJsonBody, withRateLimit } from '@/lib/server/http'
 import { jsonRequest } from './helpers/fixtures'
 
 describe('TtlCache', () => {
@@ -28,6 +29,13 @@ describe('TtlCache', () => {
     vi.advanceTimersByTime(2)
     expect(await cache.getOrLoad('k', load)).toBe(2)
     expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  describe('return correlation', () => {
+    it('measures aligned daily-return correlation and handles constant returns', () => {
+      expect(returnCorrelation([100, 110, 100, 120], [100, 110, 100, 120])).toBeCloseTo(1)
+      expect(returnCorrelation([100, 100, 100], [100, 110, 105])).toBeUndefined()
+    })
   })
 
   it('shares one in-flight request between concurrent callers', async () => {
@@ -129,6 +137,7 @@ describe('parseNewsRss', () => {
         title: 'Infosys wins deal & expands',
         publisher: 'Mint',
         url: 'https://news.example.com/a',
+        publisherUrl: 'https://livemint.com/',
         publishedAt: '2026-12-08T09:00:00.000Z',
       },
     ])
@@ -157,6 +166,22 @@ describe('splitIntoPassages', () => {
     const passages = splitIntoPassages(text, 100, 10)
     expect(passages.length).toBeGreaterThan(1)
     for (const p of passages) expect(p.length).toBeLessThanOrEqual(100)
+  })
+
+  describe('rankDocumentPassages', () => {
+    it('selects passages by company and financial relevance, then restores source order', () => {
+      const ranked = rankDocumentPassages(
+        [
+          'TCS office addresses and company contact information.',
+          'TCS revenue increased and EBITDA margin improved this quarter.',
+          'The board meeting took place on Wednesday.',
+          'TCS debt and liquidity position remained stable.',
+        ],
+        2,
+        ['TCS'],
+      )
+      expect(ranked.map(({ index }) => index)).toEqual([1, 3])
+    })
   })
 
   it('stops at the passage cap', () => {
@@ -209,6 +234,18 @@ describe('http helpers', () => {
     const large = await readJsonBody(jsonRequest('http://x/', { a: 'x'.repeat(100) }), 50)
     expect(!large.ok && large.response.status).toBe(413)
     const declared = await readJsonBody(jsonRequest('http://x/', {}, { 'content-length': '5000' }), 50)
+    expect(!declared.ok && declared.response.status).toBe(413)
+  })
+
+  it('readBinaryBody returns bytes and rejects oversized declared or streamed uploads', async () => {
+    const valid = await readBinaryBody(new Request('http://x/', { method: 'POST', body: new Uint8Array([37, 80, 68, 70, 45]) }), 10)
+    expect(valid).toEqual({ ok: true, bytes: new Uint8Array([37, 80, 68, 70, 45]) })
+    const streamed = await readBinaryBody(new Request('http://x/', { method: 'POST', body: new Uint8Array(20) }), 10)
+    expect(!streamed.ok && streamed.response.status).toBe(413)
+    const declared = await readBinaryBody(
+      new Request('http://x/', { method: 'POST', headers: { 'content-length': '100' }, body: new Uint8Array(1) }),
+      10,
+    )
     expect(!declared.ok && declared.response.status).toBe(413)
   })
 

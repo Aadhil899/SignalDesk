@@ -4,11 +4,14 @@ import { FileTextIcon, SearchIcon } from 'lucide-react'
 import { useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { INPUT_LIMITS } from '@/lib/config'
+import { documentExtractionSchema, errorBodySchema } from '@/lib/schemas'
+import type { ResearchItem } from '@/lib/types'
 import type { Company } from '@/lib/universe'
 
 export interface ResearchFormValues {
   symbol: string
   eventHeadline?: string
+  feedItems?: ResearchItem[]
   document?: { name: string; text: string }
 }
 
@@ -30,17 +33,53 @@ export function ResearchForm({
   const [docName, setDocName] = useState('')
   const [docText, setDocText] = useState('')
   const [fileError, setFileError] = useState<string | null>(null)
+  const [fileInfo, setFileInfo] = useState<string | null>(null)
+  const [fileBusy, setFileBusy] = useState(false)
 
   async function handleFile(file: File | undefined) {
     setFileError(null)
+    setFileInfo(null)
     if (!file) return
-    if (!/\.(txt|md|csv)$/i.test(file.name) || file.size > INPUT_LIMITS.documentMaxChars * 4) {
-      setFileError('Use a plain-text file (.txt, .md, .csv) under 160 KB. For PDFs, paste the text instead.')
+    const isPdf = /\.pdf$/i.test(file.name)
+    const isText = /\.(txt|md|csv)$/i.test(file.name)
+    const maxBytes = isPdf ? INPUT_LIMITS.documentPdfMaxBytes : INPUT_LIMITS.documentUploadMaxBytes
+    if ((!isPdf && !isText) || file.size > maxBytes) {
+      const sizeLimit = maxBytes >= 1_000_000 ? `${Math.round(maxBytes / 1_000_000)} MB` : `${Math.round(maxBytes / 1_000)} KB`
+      setFileError(isPdf || isText ? `The file must be under ${sizeLimit}.` : 'Use a PDF, .txt, .md or .csv file.')
       return
     }
-    const text = (await file.text()).slice(0, INPUT_LIMITS.documentMaxChars)
-    setDocName(file.name.slice(0, INPUT_LIMITS.documentNameMaxChars))
-    setDocText(text)
+
+    setFileBusy(true)
+    try {
+      if (isPdf) {
+        const response = await fetch('/api/filing', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/pdf', 'X-Document-Name': file.name },
+          body: file,
+        })
+        const body: unknown = await response.json()
+        if (!response.ok) {
+          const error = errorBodySchema.safeParse(body)
+          throw new Error(error.data?.error ?? `PDF extraction failed (${response.status}).`)
+        }
+        const extracted = documentExtractionSchema.safeParse(body)
+        if (!extracted.success) throw new Error('The server returned an invalid PDF extraction response.')
+        setDocName(extracted.data.name)
+        setDocText(extracted.data.text)
+        setFileInfo(
+          `Extracted searchable text from ${extracted.data.pagesExtracted} of ${extracted.data.totalPages} pages.${extracted.data.truncated ? ' The document was capped at 80 pages or 40,000 characters.' : ''}`,
+        )
+      } else {
+        const text = (await file.text()).slice(0, INPUT_LIMITS.documentMaxChars)
+        setDocName(file.name.slice(0, INPUT_LIMITS.documentNameMaxChars))
+        setDocText(text)
+        setFileInfo(`Loaded up to ${text.length.toLocaleString()} characters from the text file.`)
+      }
+    } catch (error) {
+      setFileError(error instanceof Error ? error.message : 'Could not read the selected document.')
+    } finally {
+      setFileBusy(false)
+    }
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -112,15 +151,21 @@ export function ResearchForm({
             />
             <div className="flex flex-col gap-1">
               <label htmlFor={ids.file} className="text-sm text-muted-foreground">
-                Or upload a text file
+                Or upload a searchable PDF or text file
               </label>
               <input
                 id={ids.file}
                 type="file"
-                accept=".txt,.md,.csv,text/plain"
+                accept=".pdf,.txt,.md,.csv,application/pdf,text/plain"
                 onChange={(e) => handleFile(e.target.files?.[0])}
+                disabled={fileBusy}
                 className="text-sm file:mr-3 file:rounded-md file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-sm file:font-medium file:text-secondary-foreground"
               />
+              {fileInfo && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {fileInfo}
+                </p>
+              )}
               {fileError && (
                 <p role="alert" className="text-sm text-destructive">
                   {fileError}
@@ -128,7 +173,8 @@ export function ResearchForm({
               )}
             </div>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              Documents are scanned for hidden instructions. Anything that tries to steer the AI is excluded.
+              Searchable PDF text is extracted on the server (scanned image-only PDFs need OCR). Documents are scanned for hidden
+              instructions; anything that tries to steer the AI is excluded.
             </p>
           </div>
         </div>
@@ -138,9 +184,9 @@ export function ResearchForm({
         <p id={ids.hint} className="text-sm leading-relaxed text-muted-foreground">
           A run takes 20–60 seconds: live data, three analysts, citation checks, then the judge.
         </p>
-        <Button type="submit" size="lg" disabled={busy || !symbol} aria-busy={busy}>
+        <Button type="submit" size="lg" disabled={busy || fileBusy || !symbol} aria-busy={busy || fileBusy}>
           <SearchIcon aria-hidden="true" />
-          {busy ? 'Researching…' : 'Run research'}
+          {fileBusy ? 'Reading document…' : busy ? 'Researching…' : 'Run research'}
         </Button>
       </div>
     </form>

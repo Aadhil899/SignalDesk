@@ -1,12 +1,8 @@
-import { google } from '@ai-sdk/google'
-
 /**
  * Central configuration for the research desk. Every tunable threshold lives
  * here so behaviour is auditable in one place and tests can import the same
  * values the runtime uses.
  */
-
-export const AI_MODEL = google('gemini-3.5-flash')
 
 export const FORECAST = {
   /** 4 calendar weeks ≈ 20 trading sessions. */
@@ -30,6 +26,8 @@ export const RISK_LIMITS = {
   minCashWeight: 0.1,
   maxDrawdown: 0.15,
   maxPositions: 12,
+  stopLossFraction: 0.1,
+  highCorrelationThreshold: 0.75,
 } as const
 
 /**
@@ -58,17 +56,25 @@ export const CACHE_TTL_MS = {
 } as const
 
 export const INPUT_LIMITS = {
+  researchRequestMaxBytes: 200_000,
   documentMaxChars: 40_000,
   documentNameMaxChars: 120,
+  documentUploadMaxBytes: 160_000,
+  documentPdfMaxBytes: 4_000_000,
+  documentPdfMaxPages: 80,
   eventHeadlineMaxChars: 300,
   newsItemsPerQuery: 15,
-  documentPassageChars: 700,
-  maxDocumentPassages: 6,
+  documentPassageChars: 900,
+  maxDocumentPassages: 12,
+  feedItemBodyMaxChars: 4_000,
 } as const
 
 export const RATE_LIMITS = {
-  research: { limit: 6, windowMs: 10 * 60_000 },
+  research: { limit: 30, windowMs: 10 * 60_000 },
+  document: { limit: 10, windowMs: 10 * 60_000 },
+  screen: { limit: 30, windowMs: 10 * 60_000 },
   portfolio: { limit: 30, windowMs: 60_000 },
+  redteam: { limit: 30, windowMs: 60_000 },
 } as const
 
 export const REQUEST_TIMEOUT_MS = 8_000

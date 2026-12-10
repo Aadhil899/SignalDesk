@@ -22,6 +22,19 @@ function tag(block: string, name: string): string | undefined {
   return match ? decodeEntities(match[1]).trim() : undefined
 }
 
+function sourceUrl(block: string): string | undefined {
+  const source = /<source\b([^>]*)>/i.exec(block)
+  const match = source && /\burl=(["'])(.*?)\1/i.exec(source[1])
+  if (!match) return undefined
+
+  try {
+    const url = new URL(decodeEntities(match[2]))
+    return url.protocol === 'https:' ? url.toString() : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Parses a Google News RSS feed. Headlines carry a " - Publisher" suffix that is stripped. */
 export function parseNewsRss(xml: string, maxItems: number): NewsItem[] {
   const items: NewsItem[] = []
@@ -37,10 +50,12 @@ export function parseNewsRss(xml: string, maxItems: number): NewsItem[] {
     const parsedDate = pubDate ? Date.parse(pubDate) : Number.NaN
     const link = tag(block, 'link')
 
+    const publisherUrl = sourceUrl(block)
     items.push({
       title,
       publisher,
       url: link?.startsWith('https://') ? link : undefined,
+      ...(publisherUrl ? { publisherUrl } : {}),
       publishedAt: Number.isFinite(parsedDate) ? new Date(parsedDate).toISOString() : undefined,
     })
   }

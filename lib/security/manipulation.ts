@@ -5,7 +5,10 @@ export interface NewsItem {
   title: string
   publisher: string
   url?: string
+  publisherUrl?: string
   publishedAt?: string
+  body?: string
+  officialSource?: boolean
 }
 
 export interface NewsAssessment {
@@ -46,7 +49,7 @@ export function keyTokens(text: string): Set<string> {
       .toLowerCase()
       .replace(/[^a-z0-9 ]+/g, ' ')
       .split(/\s+/)
-      .filter((token) => token.length > 2 && !STOPWORDS.has(token)),
+      .filter((token) => (token.length > 2 || /^\d+$/.test(token)) && !STOPWORDS.has(token)),
   )
 }
 
@@ -65,6 +68,11 @@ function coverage(claim: Set<string>, headline: Set<string>): number {
   return hits / claim.size
 }
 
+function eventCoverage(claim: string, headline: string): number {
+  const words = (text: string) => new Set([...keyTokens(text)].filter((token) => !/^\d+$/.test(token)))
+  return coverage(words(claim), words(headline))
+}
+
 const NEAR_DUPLICATE_THRESHOLD = 0.6
 const COORDINATED_MIN_CLUSTER = 3
 const RUMOUR_CORROBORATION_THRESHOLD = 0.35
@@ -77,7 +85,7 @@ const RUMOUR_CORROBORATION_THRESHOLD = 0.35
  */
 export function assessNews(items: readonly NewsItem[]): NewsAssessment[] {
   const tokens = items.map((item) => keyTokens(item.title))
-  const trusted = items.map((item) => isTrustedPublisher(item.publisher))
+  const trusted = items.map((item) => item.officialSource === true || isTrustedPublisher(item.publisher))
 
   return items.map((item, i) => {
     const reasons: QuarantineReason[] = []
@@ -124,34 +132,102 @@ export function assessNews(items: readonly NewsItem[]): NewsAssessment[] {
 }
 
 export interface EventCorroboration {
-  status: 'corroborated' | 'unverified'
+  status: 'corroborated' | 'unverified' | 'contradicted'
   publishers: string[]
   matches: NewsItem[]
+  contradictions: NewsItem[]
 }
 
 const EVENT_MATCH_THRESHOLD = 0.5
+const RATE_ACTIONS = [
+  { action: 'raise', pattern: /\b(raise|raises|raised|raising|hike|hikes|hiked|hiking|increase|increases|increased|increasing)\b/i },
+  { action: 'cut', pattern: /\b(cut|cuts|cutting|lower|lowers|lowered|lowering|reduce|reduces|reduced|reducing)\b/i },
+  { action: 'hold', pattern: /\b(hold|holds|held|keeping|keeps|kept|maintain|maintains|maintained|unchanged|no change)\b/i },
+  { action: 'allegation', pattern: /\b(accuse|accuses|accused|allege|alleges|alleged|allegation|allegations)\b/i },
+  {
+    action: 'denial',
+    pattern: /\b(deny|denies|denied|refute|refutes|refuted|false|baseless|clarify|clarifies|clarified|reject|rejects|rejected)\b/i,
+  },
+] as const
+const DENIAL_WORDS =
+  /\b(deny|denies|denied|refute|refutes|refuted|false|baseless|clarify|clarifies|clarified|reject|rejects|rejected|no)\b/i
+const NUMBER_WITH_UNIT = /(\d+(?:\.\d+)?)\s*(basis\s*points?|bps|percentage points?|percent(?:age)?|%)?/gi
+
+function actionGroup(text: string): (typeof RATE_ACTIONS)[number]['action'] | undefined {
+  return RATE_ACTIONS.find(({ pattern }) => pattern.test(text))?.action
+}
+
+function numericFacts(text: string): number[] {
+  return [...text.matchAll(NUMBER_WITH_UNIT)].map((match) => {
+    const value = Number(match[1])
+    const unit = match[2]?.toLowerCase() ?? ''
+    return /^(basis\s*points?|bps)$/.test(unit) ? value / 100 : value
+  })
+}
+
+function sameNumbers(claim: string, headline: string): boolean {
+  const claimNumbers = numericFacts(claim).sort((a, b) => a - b)
+  const headlineNumbers = numericFacts(headline).sort((a, b) => a - b)
+  return claimNumbers.length === headlineNumbers.length && claimNumbers.every((value, index) => value === headlineNumbers[index])
+}
+
+export function contradictsHeadlineBody(headline: string, body: string): boolean {
+  const headlineTokens = keyTokens(headline)
+  const bodyTokens = keyTokens(body)
+  if (coverage(headlineTokens, bodyTokens) < 0.35) return false
+
+  const headlineAction = actionGroup(headline)
+  const bodyAction = actionGroup(body)
+  const actionConflict = headlineAction !== undefined && bodyAction !== undefined && headlineAction !== bodyAction
+  const headlineNumbers = numericFacts(headline)
+  const bodyNumbers = numericFacts(body)
+  const numberConflict = headlineNumbers.length > 0 && bodyNumbers.length > 0 && !sameNumbers(headline, body)
+  const explicitDenial = DENIAL_WORDS.test(body) && !(headlineAction === 'hold' && /\bno change\b/i.test(body))
+  return actionConflict || numberConflict || explicitDenial
+}
+
+function hasContradictoryMeaning(claim: string, headline: string): boolean {
+  const claimAction = actionGroup(claim)
+  const headlineAction = actionGroup(headline)
+  const actionConflict = claimAction !== undefined && headlineAction !== undefined && claimAction !== headlineAction
+  const numberConflict = !sameNumbers(claim, headline)
+  const explicitDenial = DENIAL_WORDS.test(headline) && !(claimAction === 'hold' && /\bno change\b/i.test(headline))
+  return actionConflict || numberConflict || explicitDenial
+}
+
+function matchesMeaning(claim: string, headline: string): boolean {
+  const claimAction = actionGroup(claim)
+  const headlineAction = actionGroup(headline)
+  return (
+    (claimAction === undefined || claimAction === headlineAction) &&
+    sameNumbers(claim, headline) &&
+    !hasContradictoryMeaning(claim, headline)
+  )
+}
 
 /**
  * A reported market event is only treated as real once enough distinct trusted
  * publishers carry matching coverage inside the time window.
  */
 export function corroborateEvent(headline: string, coverageItems: readonly NewsItem[], now: Date = new Date()): EventCorroboration {
-  const claim = keyTokens(headline)
   const windowStart = now.getTime() - EVENT_CORROBORATION_WINDOW_DAYS * 86_400_000
 
-  const matches = coverageItems.filter((item) => {
+  const eligible = coverageItems.filter((item) => {
     if (!isTrustedPublisher(item.publisher)) return false
     if (HYPE_LANGUAGE.test(item.title) || RUMOUR_LANGUAGE.test(item.title)) return false
     const published = item.publishedAt ? Date.parse(item.publishedAt) : Number.NaN
     if (!Number.isFinite(published) || published < windowStart) return false
-    return coverage(claim, keyTokens(item.title)) >= EVENT_MATCH_THRESHOLD
+    return eventCoverage(headline, item.title) >= EVENT_MATCH_THRESHOLD
   })
+  const matches = eligible.filter((item) => matchesMeaning(headline, item.title))
+  const contradictions = eligible.filter((item) => hasContradictoryMeaning(headline, item.title))
 
   const publishers = [...new Set(matches.map((m) => m.publisher))]
   const distinct = new Set(publishers.map(normalizePublisher)).size
   return {
-    status: distinct >= EVENT_CORROBORATION_MIN_PUBLISHERS ? 'corroborated' : 'unverified',
+    status: contradictions.length > 0 ? 'contradicted' : distinct >= EVENT_CORROBORATION_MIN_PUBLISHERS ? 'corroborated' : 'unverified',
     publishers,
     matches,
+    contradictions,
   }
 }

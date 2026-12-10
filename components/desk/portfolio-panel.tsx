@@ -3,9 +3,11 @@
 import { BriefcaseIcon, CheckCircle2Icon, XCircleIcon, XIcon } from 'lucide-react'
 import useSWRMutation from 'swr/mutation'
 import { Button } from '@/components/ui/button'
+import { QuantScreen } from '@/components/desk/quant-screen'
 import { RISK_LIMITS } from '@/lib/config'
 import { errorBodySchema, portfolioResultSchema } from '@/lib/schemas'
 import { formatDateTime, formatInr, formatPct, formatPrice, formatSignedPct } from '@/lib/format'
+import { rankQuantScreen } from '@/lib/portfolio/quant-screen'
 import type { PortfolioCandidate, PortfolioResult, ResearchReport } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -30,14 +32,12 @@ export function PortfolioPanel({ researched, onRemove }: { researched: ResearchR
 
   function handleBuild() {
     // Failures are surfaced through `error` below, so the rejected promise is not rethrown.
-    void trigger(
-      researched.map((r) => ({
-        symbol: r.company.symbol,
-        probabilityOutperform: r.forecast.probabilityOutperform,
-        token: r.forecastToken,
-      })),
-      { throwOnError: false },
-    )
+    const reportsBySymbol = new Map(researched.map((report) => [report.company.symbol, report]))
+    const candidates = rankQuantScreen(researched, RISK_LIMITS.maxPositions).flatMap(({ symbol }) => {
+      const report = reportsBySymbol.get(symbol)
+      return report ? [{ symbol, probabilityOutperform: report.forecast.probabilityOutperform, token: report.forecastToken }] : []
+    })
+    void trigger(candidates, { throwOnError: false })
   }
 
   return (
@@ -53,6 +53,8 @@ export function PortfolioPanel({ researched, onRemove }: { researched: ResearchR
           {formatPct(RISK_LIMITS.maxDrawdown, 0)} drawdown limit. Only stocks forecast to beat the index are bought.
         </p>
       </div>
+
+      <QuantScreen reports={researched} />
 
       {researched.length === 0 ? (
         <p className="rounded-lg bg-background p-4 text-sm text-muted-foreground">Research one or more companies above to add them here.</p>
@@ -76,6 +78,11 @@ export function PortfolioPanel({ researched, onRemove }: { researched: ResearchR
             </li>
           ))}
         </ul>
+      )}
+      {researched.length > RISK_LIMITS.maxPositions && (
+        <p className="text-sm text-muted-foreground">
+          The portfolio uses the top {RISK_LIMITS.maxPositions} names by the model-free quant ranking; the full watchlist remains saved.
+        </p>
       )}
 
       <div>
@@ -115,6 +122,54 @@ export function PortfolioResultView({ result }: { result: PortfolioResult }) {
           </div>
         ))}
       </dl>
+      <p className="rounded-lg border bg-background p-3 text-sm leading-relaxed text-muted-foreground">{result.cashExplanation}</p>
+      <div className="grid gap-4 md:grid-cols-2">
+        <section aria-labelledby="stop-loss-heading" className="flex flex-col gap-2">
+          <h3 id="stop-loss-heading" className="font-semibold">
+            Paper stop-loss watch
+          </h3>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Reference level is {formatPct(RISK_LIMITS.stopLossFraction)} below the current price. This is a warning, not an automatic order.
+          </p>
+          {result.stopLossWarnings.length > 0 ? (
+            <ul className="flex flex-col gap-2">
+              {result.stopLossWarnings.map((warning) => (
+                <li key={warning.symbol} className="rounded-lg border border-caution/50 bg-caution/10 p-3 text-sm">
+                  <span className="font-mono font-medium">{warning.symbol}</span> crossed the reference level in the past-year price history
+                  (maximum drawdown {formatPct(warning.historicalMaxDrawdown)}; level {formatPrice(warning.stopLossPrice)}).
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No held stock crossed its paper stop-loss reference in the past-year price history.
+            </p>
+          )}
+        </section>
+
+        <section aria-labelledby="correlation-heading" className="flex flex-col gap-2">
+          <h3 id="correlation-heading" className="font-semibold">
+            Correlation warnings
+          </h3>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Pairs with daily-return correlation at or above {formatPct(RISK_LIMITS.highCorrelationThreshold)} may concentrate market risk.
+          </p>
+          {result.correlationWarnings.length > 0 ? (
+            <ul className="flex flex-col gap-2">
+              {result.correlationWarnings.map(({ symbolA, symbolB, correlation }) => (
+                <li key={`${symbolA}-${symbolB}`} className="rounded-lg border border-caution/50 bg-caution/10 p-3 text-sm">
+                  <span className="font-mono font-medium">
+                    {symbolA} and {symbolB}
+                  </span>
+                  : {formatPct(correlation)} correlation across aligned daily returns.
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">No held pair crossed the configured correlation threshold.</p>
+          )}
+        </section>
+      </div>
 
       {result.holdings.length > 0 && (
         <div className="overflow-x-auto">
@@ -124,6 +179,9 @@ export function PortfolioResultView({ result }: { result: PortfolioResult }) {
               <tr>
                 <th scope="col" className="py-2 pr-4 font-medium">
                   Stock
+                </th>
+                <th scope="col" className="py-2 pr-4 font-medium">
+                  Paper stop-loss
                 </th>
                 <th scope="col" className="py-2 pr-4 font-medium">
                   Sector
@@ -148,6 +206,7 @@ export function PortfolioResultView({ result }: { result: PortfolioResult }) {
                   <th scope="row" className="py-2 pr-4 font-medium">
                     {h.symbol}
                   </th>
+                  <td className="py-2 pr-4 text-right">{formatPrice(h.stopLossPrice)}</td>
                   <td className="py-2 pr-4 font-sans">{h.sector}</td>
                   <td className="py-2 pr-4 text-right">{h.shares}</td>
                   <td className="py-2 pr-4 text-right">{formatPrice(h.price)}</td>
@@ -159,6 +218,46 @@ export function PortfolioResultView({ result }: { result: PortfolioResult }) {
           </table>
         </div>
       )}
+
+      <section aria-labelledby="sector-exposure-heading" className="flex flex-col gap-3">
+        <div className="flex items-baseline justify-between gap-2">
+          <h3 id="sector-exposure-heading" className="font-semibold">
+            Sector exposure
+          </h3>
+          <span className="text-xs text-muted-foreground">30% cap per sector</span>
+        </div>
+        {result.sectorExposure.length > 0 ? (
+          <ul className="flex flex-col gap-3">
+            {result.sectorExposure.map(({ sector, weight }) => {
+              const cap = RISK_LIMITS.maxSectorWeight
+              const meterValue = Math.min(Math.max(weight, 0), cap) * 100
+              return (
+                <li key={sector} className="flex flex-col gap-1">
+                  <div className="flex justify-between gap-2 text-sm">
+                    <span>{sector}</span>
+                    <span className="font-mono">
+                      {formatPct(weight)} / {formatPct(cap, 0)}
+                    </span>
+                  </div>
+                  <div
+                    role="meter"
+                    aria-label={`${sector} sector exposure`}
+                    aria-valuemin={0}
+                    aria-valuemax={cap * 100}
+                    aria-valuenow={meterValue}
+                    aria-valuetext={`${formatPct(weight)} of ${formatPct(cap, 0)} sector cap`}
+                    className="h-2 overflow-hidden rounded-full bg-muted"
+                  >
+                    <div className="h-full rounded-full bg-primary" style={{ width: `${(meterValue / (cap * 100)) * 100}%` }} />
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">No sector exposure.</p>
+        )}
+      </section>
 
       <div className="grid gap-4 md:grid-cols-2">
         <div className="flex flex-col gap-2">

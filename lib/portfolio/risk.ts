@@ -1,6 +1,6 @@
-import { annualizedVolatility, beta, maxDrawdown, worstWindowReturn } from '@/lib/analytics/indicators'
+import { annualizedVolatility, beta, maxDrawdown, returnCorrelation, worstWindowReturn } from '@/lib/analytics/indicators'
 import { FORECAST, RATE_HIKE_SECTOR_SENSITIVITY, RISK_LIMITS } from '@/lib/config'
-import type { Holding, PortfolioResult, RiskCheck, StressResult } from '@/lib/types'
+import type { CorrelationWarning, Holding, PortfolioResult, RiskCheck, StressResult } from '@/lib/types'
 
 export interface AssetInput {
   symbol: string
@@ -173,6 +173,7 @@ export function toHoldings(
       name: a.name,
       sector: a.sector,
       price: a.price,
+      stopLossPrice: Number((a.price * (1 - limits.stopLossFraction)).toFixed(2)),
       shares,
       value,
       weight: value / limits.startingCapital,
@@ -202,6 +203,12 @@ export function buildPortfolio(
   const capped = applyCaps(eligible, sized, adjustments, limits)
   const weights = scaleForDrawdown(capped, closes, adjustments, limits)
   const { holdings, invested } = toHoldings(eligible, weights, limits)
+  const cashExplanation =
+    holdings.length === 0
+      ? excluded.length > 0
+        ? `All cash: no researched company met the ${Math.round(FORECAST.outperformThreshold * 100)}% forecast threshold, so the full amount remains uninvested.`
+        : 'All cash: no whole-share position could be built within the sizing limits, so the full amount remains uninvested.'
+      : `Cash includes the required ${pctLabel(limits.minCashWeight)} reserve and any capital left after position, sector and drawdown limits plus whole-share rounding.`
 
   const cash = limits.startingCapital - invested
   const cashWeight = cash / limits.startingCapital
@@ -248,15 +255,35 @@ export function buildPortfolio(
   ]
 
   const stressTests = runStressTests(holdings, finalCloses, benchmarkCloses, path, limits)
+  const stopLossWarnings = holdings.flatMap((holding) => {
+    const asset = eligible.find((candidate) => candidate.symbol === holding.symbol)
+    if (!asset) return []
+    const historicalMaxDrawdown = maxDrawdown(asset.closes)
+    return historicalMaxDrawdown >= limits.stopLossFraction
+      ? [{ symbol: holding.symbol, stopLossPrice: holding.stopLossPrice, historicalMaxDrawdown }]
+      : []
+  })
+  const correlationWarnings: CorrelationWarning[] = []
+  for (let i = 0; i < holdings.length; i++) {
+    for (let j = i + 1; j < holdings.length; j++) {
+      const correlation = returnCorrelation(finalCloses[i], finalCloses[j])
+      if (correlation !== undefined && correlation >= limits.highCorrelationThreshold) {
+        correlationWarnings.push({ symbolA: holdings[i].symbol, symbolB: holdings[j].symbol, correlation })
+      }
+    }
+  }
   return {
     capital: limits.startingCapital,
     invested,
     cash,
     cashWeight,
+    cashExplanation,
     holdings,
     sectorExposure,
     checks,
     stressTests,
+    stopLossWarnings,
+    correlationWarnings,
     historicalMaxDrawdown,
     adjustments,
     excluded,

@@ -3,23 +3,36 @@ import { describeFindings, injectionReasons } from '@/lib/research/evidence/regi
 import { screenUntrustedText, shouldQuarantine } from '@/lib/security/injection'
 import { assessNews, type NewsItem } from '@/lib/security/manipulation'
 
-export function addNewsSources(registry: SourceRegistry, items: readonly NewsItem[], retrievedAt: string) {
-  const screened = items.map((item) => ({ item, screen: screenUntrustedText(item.title) }))
+export function addNewsSources(
+  registry: SourceRegistry,
+  items: readonly NewsItem[],
+  retrievedAt: string,
+  modelFlaggedIndices: ReadonlySet<number> = new Set(),
+) {
+  const screened = items.map((item, index) => ({ item, index, screen: screenUntrustedText(item.title) }))
   const clean: NewsItem[] = []
 
-  for (const { item, screen } of screened) {
-    if (shouldQuarantine(screen.findings)) {
+  for (const { item, index, screen } of screened) {
+    const bodyScreen = item.body ? screenUntrustedText(item.body) : undefined
+    const modelFlagged = modelFlaggedIndices.has(index)
+    const findings = [...screen.findings, ...(bodyScreen?.findings ?? [])]
+    if (shouldQuarantine(findings) || modelFlagged) {
       registry.injectionAttempts++
+      const reasons = injectionReasons(findings)
+      if (modelFlagged && !reasons.includes('prompt-injection')) reasons.push('prompt-injection')
       registry.quarantine({
         kind: 'news',
         title: screen.text,
         publisher: item.publisher,
         url: item.url,
-        reasons: injectionReasons(screen.findings),
-        details: describeFindings(screen.findings),
+        reasons,
+        details: [
+          ...describeFindings(findings),
+          ...(modelFlagged ? ['Model review flagged this text as potentially addressing an AI.'] : []),
+        ],
       })
     } else {
-      clean.push({ ...item, title: screen.text })
+      clean.push({ ...item, title: screen.text, body: bodyScreen?.text })
     }
   }
 
@@ -43,7 +56,7 @@ export function addNewsSources(registry: SourceRegistry, items: readonly NewsIte
       url: item.url,
       publishedAt: item.publishedAt,
       retrievedAt,
-      passage: item.title,
+      passage: item.body ? `${item.title}\n\n${item.body}` : item.title,
       trust: 'verified-publisher',
     })
   }

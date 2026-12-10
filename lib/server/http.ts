@@ -6,6 +6,7 @@ export function jsonError(message: string, status: number, headers?: HeadersInit
 }
 
 export type BodyResult = { ok: true; body: unknown } | { ok: false; response: Response }
+export type BinaryBodyResult = { ok: true; bytes: Uint8Array } | { ok: false; response: Response }
 
 const encoder = new TextEncoder()
 
@@ -45,6 +46,36 @@ export async function readJsonBody(request: Request, maxBytes: number): Promise<
   } catch {
     return { ok: false, response: jsonError('Request body must be JSON.', 400) }
   }
+}
+
+/** Reads a binary upload as a bounded stream, rejecting oversized bodies before buffering them. */
+export async function readBinaryBody(request: Request, maxBytes: number): Promise<BinaryBodyResult> {
+  const tooLarge = (): BinaryBodyResult => ({ ok: false, response: jsonError('Request is too large.', 413) })
+  const declared = Number(request.headers.get('content-length'))
+  if (Number.isFinite(declared) && declared > maxBytes) return tooLarge()
+
+  const chunks: Uint8Array[] = []
+  let received = 0
+  if (request.body) {
+    const reader = request.body.getReader()
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      received += value.byteLength
+      if (received > maxBytes) {
+        await reader.cancel()
+        return tooLarge()
+      }
+      chunks.push(value)
+    }
+  }
+  const bytes = new Uint8Array(received)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return { ok: true, bytes }
 }
 
 type RateLimiter = ReturnType<typeof createRateLimiter>

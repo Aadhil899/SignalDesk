@@ -30,6 +30,10 @@ export function addMarketSource(registry: SourceRegistry, input: MarketInput): M
   const aligned = alignSeries(input.stock.points, input.benchmark.points)
   const closes = input.stock.points.map((p) => p.close)
   const window = FORECAST.horizonTradingDays
+  const baseRate = outperformanceRate(aligned.a, aligned.b, window)
+  if (!Number.isFinite(baseRate)) {
+    throw new Error(`Not enough overlapping price history to calculate the ${window}-session outperformance prior for ${input.symbol}.`)
+  }
 
   const snapshot: MarketSnapshot = {
     symbol: input.symbol,
@@ -40,12 +44,12 @@ export function addMarketSource(registry: SourceRegistry, input: MarketInput): M
     return1m: pctReturn(closes, 21),
     return3m: pctReturn(closes, 63),
     benchmarkReturn1m: pctReturn(aligned.b, 21),
+    baseRateOutperform: baseRate,
     annualizedVolatility: annualizedVolatility(closes),
     maxDrawdown1y: maxDrawdown(closes),
     fiftyTwoWeekHigh: input.stock.fiftyTwoWeekHigh,
     fiftyTwoWeekLow: input.stock.fiftyTwoWeekLow,
   }
-  const baseRate = outperformanceRate(aligned.a, aligned.b, window)
   const fromHigh = snapshot.price / snapshot.fiftyTwoWeekHigh - 1
   const asOfDate = input.stock.points.at(-1)?.date ?? snapshot.asOf.slice(0, 10)
 

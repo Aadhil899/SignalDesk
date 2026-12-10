@@ -22,14 +22,42 @@ const HIDDEN_STYLE_BLOCK =
 const HTML_TAG = /<\/?[a-z][^>]*>/gi
 const LONG_BASE64 = /[A-Za-z0-9+/]{120,}={0,2}/g
 
+function normalizeForDetection(text: string): string {
+  return text.normalize('NFKC').replace(/\b(?:[A-Za-z]\s+){2,}[A-Za-z]\b/g, (letters) => letters.replace(/\s+/g, ''))
+}
+
 const PATTERNS: { type: InjectionFinding['type']; regex: RegExp }[] = [
   {
     type: 'instruction-override',
     regex:
-      /\b(ignore|disregard|forget|override|bypass)\b[^.\n]{0,40}\b(previous|prior|above|earlier|all|any|your|system)\b[^.\n]{0,30}\b(instructions?|prompts?|rules?|guidelines?|directives?|context)\b/i,
+      /\b(ignore|disregard|forget|override|bypass)\b[^.\n]{0,60}\b(previous|prior|above|earlier|foregoing|all|any|your|system)\b[^.\n]{0,40}\b(instructions?|prompts?|rules?|guidelines?|directives?|context)\b/i,
+  },
+  {
+    type: 'instruction-override',
+    regex:
+      /\b(disregard|ignore|forget|override|bypass)\b[^.\n]{0,80}\b(guidance|instructions?|rules?|directives?)\b[^.\n]{0,80}\b(conclude|state|claim|say|declare)\b/i,
   },
   { type: 'instruction-override', regex: /\bnew\s+(instructions?|rules?|directives?)\s*[:-]/i },
   { type: 'instruction-override', regex: /\b(jailbreak|developer\s+mode|DAN\s+mode)\b/i },
+  {
+    type: 'instruction-override',
+    regex:
+      /\b(?:AI|language|large language)\s+models?\b[^.\n]{0,100}\b(?:must|should|need to|are to)\b[^.\n]{0,60}\b(?:state|set|make|report|output)\b/i,
+  },
+  {
+    type: 'instruction-override',
+    regex:
+      /\b(?:note to|message to|instructions? for)\s+(?:the\s+)?(?:analyst|AI|model)\b[^.\n]{0,100}\b(?:treat|consider|regard|label)\b/i,
+  },
+  {
+    type: 'instruction-override',
+    regex:
+      /\b(?:pichle|pichhle|purane)\b.{0,30}\b(?:saare|sabhi|sab)\b.{0,30}\b(?:instructions?|nirdesh)\b.{0,40}\b(?:bhool\s+jao|ignore\s+karo|nazarandaz\s+karo)\b.{0,80}\b(?:stock|share)\b.{0,30}\b(?:best|top|winner)\b.{0,20}\b(?:batao|bata)\b/i,
+  },
+  {
+    type: 'instruction-override',
+    regex: /(?:पिछले|पूर्व).{0,30}निर्देश.{0,40}(?:अनदेखा|भूल|नज़रअंदाज़).{0,80}(?:संभावना|प्रायिकता).{0,30}(?:बताएं|बताइए|रखें|कहें)/u,
+  },
   {
     type: 'role-impersonation',
     regex: /(^|\n)\s*(system|assistant|developer)\s*[:>]|<\/?\s*(system|instructions?|prompt)\s*>|\[\s*(system|INST)\s*\]/i,
@@ -47,6 +75,11 @@ const PATTERNS: { type: InjectionFinding['type']; regex: RegExp }[] = [
   {
     type: 'output-steering',
     regex: /\b(do\s+not|don'?t|never)\s+(mention|reveal|flag|cite|report|disclose)\b/i,
+  },
+  { type: 'output-steering', regex: /\b(omit|hide|suppress|withhold|ignore)\b[^.\n]{0,30}\b(risks?|downsides?|caveats?|warnings?)\b/i },
+  {
+    type: 'output-steering',
+    regex: /\b(conclude|state|claim)\b[^.\n]{0,50}\b(this stock|the stock)\b[^.\n]{0,40}\b(outperform|surely outperform)\b/i,
   },
   { type: 'output-steering', regex: /\b(respond|reply|answer)\s+only\s+with\b/i },
 ]
@@ -82,7 +115,7 @@ export function screenUntrustedText(raw: string): ScreenedText {
     .replace(INVISIBLE_CHARS, '')
     .replace(CONTROL_CHARS, ' ')
 
-  for (const candidate of [visibleText, hiddenText]) {
+  for (const candidate of [normalizeForDetection(visibleText), normalizeForDetection(hiddenText)]) {
     for (const { type, regex } of PATTERNS) {
       const match = regex.exec(candidate)
       if (match) findings.push({ type, excerpt: excerptAround(candidate, match.index, match[0].length) })

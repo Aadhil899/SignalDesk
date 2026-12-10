@@ -113,3 +113,28 @@ export function beta(stock: readonly number[], benchmark: readonly number[]): nu
   }
   return variance === 0 ? 1 : covariance / variance
 }
+
+/** Pearson correlation of aligned daily returns, undefined for insufficient or constant series. */
+export function returnCorrelation(a: readonly number[], b: readonly number[]): number | undefined {
+  const returnsA = dailyReturns(a)
+  const returnsB = dailyReturns(b)
+  const n = Math.min(returnsA.length, returnsB.length)
+  if (n < 2) return undefined
+
+  const alignedA = returnsA.slice(0, n)
+  const alignedB = returnsB.slice(0, n)
+  const meanA = mean(alignedA)
+  const meanB = mean(alignedB)
+  let covariance = 0
+  let varianceA = 0
+  let varianceB = 0
+  for (let i = 0; i < n; i++) {
+    const deltaA = alignedA[i] - meanA
+    const deltaB = alignedB[i] - meanB
+    covariance += deltaA * deltaB
+    varianceA += deltaA ** 2
+    varianceB += deltaB ** 2
+  }
+  if (varianceA === 0 || varianceB === 0) return undefined
+  return Math.max(-1, Math.min(1, covariance / Math.sqrt(varianceA * varianceB)))
+}

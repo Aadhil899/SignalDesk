@@ -1,12 +1,31 @@
 import { z } from 'zod'
 import { INPUT_LIMITS, RISK_LIMITS } from '@/lib/config'
+import type { ResearchItem } from '@/lib/types'
 import { UNIVERSE_SYMBOLS } from '@/lib/universe'
 
 /** Request bodies are validated with strict schemas: unknown fields are rejected. */
+export const researchItemSchema: z.ZodType<ResearchItem> = z
+  .object({
+    type: z.enum(['news', 'social_post', 'filing', 'regulator_release']),
+    publisher: z.string().trim().min(1).max(120),
+    headline: z.string().trim().min(1).max(INPUT_LIMITS.eventHeadlineMaxChars),
+    body: z.string().trim().min(1).max(INPUT_LIMITS.feedItemBodyMaxChars),
+    date: z.iso.date(),
+  })
+  .strict()
+
+export const screenRequestSchema = z
+  .object({
+    symbol: z.enum(UNIVERSE_SYMBOLS),
+    item: researchItemSchema,
+  })
+  .strict()
+
 export const researchRequestSchema = z
   .object({
     symbol: z.enum(UNIVERSE_SYMBOLS),
     eventHeadline: z.string().trim().max(INPUT_LIMITS.eventHeadlineMaxChars).optional(),
+    feedItems: z.array(researchItemSchema).max(1).optional(),
     document: z
       .object({
         name: z.string().trim().min(1).max(INPUT_LIMITS.documentNameMaxChars),

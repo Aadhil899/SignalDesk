@@ -7,6 +7,7 @@ export const STAGES: { id: ResearchStage; label: string }[] = [
   { id: 'screen', label: 'Screening for hype, rumours and hidden instructions' },
   { id: 'debate', label: 'Bull, bear and quant analysts arguing' },
   { id: 'verify', label: 'Checking every quote against its source' },
+  { id: 'rebuttal', label: 'Bull and bear respond to verified claims' },
   { id: 'judge', label: 'Judge weighing the verified evidence' },
 ]
 
